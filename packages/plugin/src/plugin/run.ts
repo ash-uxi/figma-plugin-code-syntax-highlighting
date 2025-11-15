@@ -1,5 +1,4 @@
 import type { ColorRGBA, ColorString, RunArgs } from '@internal/plugin-shared'
-import type * as shiki from 'shikiji'
 
 export const enum FontStyle {
   NotSet = -1,
@@ -53,44 +52,56 @@ export const run = async ({
 
   // textNode.layoutGrow = 1
 
+  // Batch process tokens for better performance
+  // Process all tokens in batches to avoid blocking the UI thread for too long
   let currentCharOffset = 0
-  const styleLine = (lines: Iterator<shiki.ThemedToken[], shiki.ThemedToken[]>, resolve: Function) => {
-    const line = lines.next()
+  const BATCH_SIZE = 50 // Process 50 lines at a time
 
-    if (line.done) {
-      resolve()
-      return
-    }
+  const styleTokens = async () => {
+    const lines = Array.from(shikiTokens)
 
-    for (const token of line.value) {
-      const newOffset = currentCharOffset + token.content.length
-      const foreground = colorStringToPaint(token.color!)
-      textNode.setRangeFills(currentCharOffset, newOffset, [foreground])
-      const tokenFontStyle = token.fontStyle as FontStyle | undefined
-      const decoration: TextDecoration = tokenFontStyle === FontStyle.Underline ? 'UNDERLINE' : 'NONE'
-      if (decoration !== 'NONE') {
-        textNode.setRangeTextDecoration(currentCharOffset, newOffset, decoration)
+    for (let batchStart = 0; batchStart < lines.length; batchStart += BATCH_SIZE) {
+      const batchEnd = Math.min(batchStart + BATCH_SIZE, lines.length)
+
+      // Process a batch of lines
+      for (let i = batchStart; i < batchEnd; i++) {
+        const line = lines[i]!
+
+        for (const token of line) {
+          const newOffset = currentCharOffset + token.content.length
+          const foreground = colorStringToPaint(token.color!)
+          textNode.setRangeFills(currentCharOffset, newOffset, [foreground])
+          const tokenFontStyle = token.fontStyle as FontStyle | undefined
+          const decoration: TextDecoration = tokenFontStyle === FontStyle.Underline ? 'UNDERLINE' : 'NONE'
+          if (decoration !== 'NONE') {
+            textNode.setRangeTextDecoration(currentCharOffset, newOffset, decoration)
+          }
+          const fontStyle =
+            tokenFontStyle === FontStyle.Bold
+              ? fontStyles.bold
+              : tokenFontStyle === FontStyle.Italic
+              ? fontStyles.italic
+              : fontStyles.normal
+          if (fontStyle !== fontStyles.normal) {
+            textNode.setRangeFontName(currentCharOffset, newOffset, {
+              family: fontFamily,
+              style: fontStyle,
+            })
+          }
+          currentCharOffset = newOffset
+        }
+
+        currentCharOffset += 1 // Account for newline
       }
-      const fontStyle =
-        tokenFontStyle === FontStyle.Bold
-          ? fontStyles.bold
-          : tokenFontStyle === FontStyle.Italic
-          ? fontStyles.italic
-          : fontStyles.normal
-      if (fontStyle !== fontStyles.normal) {
-        textNode.setRangeFontName(currentCharOffset, newOffset, {
-          family: fontFamily,
-          style: fontStyle,
-        })
-      }
-      currentCharOffset = newOffset
-    }
 
-    currentCharOffset += 1
-    setTimeout(() => styleLine(lines, resolve), 1)
+      // Yield to UI thread between batches if there are more batches to process
+      if (batchEnd < lines.length) {
+        await new Promise(resolve => setTimeout(resolve, 0))
+      }
+    }
   }
 
-  await new Promise((resolve) => styleLine(shikiTokens.values(), resolve))
+  await styleTokens()
 
   if (includeBackground) {
     applyBackground({
@@ -231,9 +242,19 @@ const applyLineNumbers = ({
   lineNumbersNode.characters = Array.from({ length: lineNumbers }, (_v, i) => i + 1).join('\n')
 }
 
+// Cache for parsed colors to avoid repeated parsing
+const colorCache = new Map<string, ColorRGBA>()
+
 const colorStringToPaint = (color: ColorString, opacity?: number): Paint => {
   const normalize = (_: number) => _ / 255
-  const rgba = parseColorString(color)
+
+  // Check cache first
+  let rgba = colorCache.get(color)
+  if (!rgba) {
+    rgba = parseColorString(color)
+    colorCache.set(color, rgba)
+  }
+
   return {
     type: 'SOLID',
     color: {

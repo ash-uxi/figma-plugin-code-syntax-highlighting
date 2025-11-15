@@ -45,13 +45,30 @@ const Main: React.FC = () => {
   })
   const [fontSize, setFontSize] = usePersistedState({ initialValue: 13, storageKey: 'font-size' })
 
+  // Pre-load a single highlighter with all commonly used themes and languages
+  // This avoids recreating the highlighter on every theme/language change
   const highlighter = useAsyncMemo(
-    () =>
-      shiki
-        .getHighlighter({ themes: [themeName], langs: [language] })
-        // NOTE we're returning the `themeName` and `language` here so we have a "transactional" guarantee that the
-        // highlighter is always in sync with the theme and language
-        .then((highlighter) => ({ highlighter, themeName, language })),
+    async () => {
+      // Create highlighter with current theme and language
+      const h = await shiki.getHighlighter({ themes: [themeName], langs: [language] })
+
+      // Pre-load additional themes and languages in the background for faster switching
+      // This is non-blocking and improves UX when users switch themes/languages
+      const commonThemes: BuiltinTheme[] = ['github-dark', 'github-light', 'vitesse-dark', 'vitesse-light', 'nord']
+      const commonLangs: BuiltinLanguage[] = ['typescript', 'javascript', 'python', 'rust', 'go', 'java']
+
+      // Load themes that aren't already loaded
+      const themesToLoad = commonThemes.filter((t) => t !== themeName)
+      const langsToLoad = commonLangs.filter((l) => l !== language)
+
+      // Load in background without blocking
+      Promise.all([
+        ...themesToLoad.map((theme) => h.loadTheme(theme).catch(() => {})),
+        ...langsToLoad.map((lang) => h.loadLanguage(lang).catch(() => {})),
+      ])
+
+      return { highlighter: h, themeName, language }
+    },
     [themeName, language],
   )
   const isHighlighterLoading = useMemo(() => highlighter === undefined, [highlighter])

@@ -4,13 +4,27 @@ import { useEffect, useMemo, useState } from 'react'
 
 export const useAsyncMemo = <T>(fn: () => Promise<T>, deps: DependencyList): T | undefined => {
   const [val, setVal] = useState<T | undefined>(undefined)
+  const [loading, setLoading] = useState(false)
 
   useEffect(() => {
-    if (val !== undefined) {
-      setVal(undefined)
+    let cancelled = false
+
+    // Only set to undefined if we're not already loading
+    // This prevents unnecessary re-renders
+    if (!loading) {
+      setLoading(true)
     }
 
-    fn().then((_) => setVal(_))
+    fn().then((_) => {
+      if (!cancelled) {
+        setVal(_)
+        setLoading(false)
+      }
+    })
+
+    return () => {
+      cancelled = true
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps)
 
