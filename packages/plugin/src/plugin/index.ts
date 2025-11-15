@@ -40,11 +40,16 @@ async function main() {
 
   const availableFonts = await figma.listAvailableFontsAsync()
 
-  const monoFontFamilies = unique(
-    availableFonts
-      .map((_) => _.fontName.family)
-      .filter((_) => ['mono', 'code'].some((monoish) => _.toLowerCase().includes(monoish))),
-  )
+  // Optimize font filtering by reducing array operations
+  const monoFontFamiliesSet = new Set<string>()
+  for (const font of availableFonts) {
+    const family = font.fontName.family
+    const lowerFamily = family.toLowerCase()
+    if (lowerFamily.includes('mono') || lowerFamily.includes('code')) {
+      monoFontFamiliesSet.add(family)
+    }
+  }
+  const monoFontFamilies = Array.from(monoFontFamiliesSet)
 
   figma.on('selectionchange', updateSelection)
 
@@ -75,15 +80,9 @@ async function main() {
       }
     }
   }
-
-  figma.listAvailableFontsAsync()
 }
 
 main().catch(console.error)
-
-function unique(_: string[]): string[] {
-  return Array.from(new Set(_))
-}
 
 const getFontStyles = (availableFonts: Font[], selectedFontFamily: string): FontStyles => {
   const fontStyles = availableFonts

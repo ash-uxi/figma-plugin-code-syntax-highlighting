@@ -29,10 +29,12 @@ export const Editor: FC<{
   lineHeight,
   fontFamily,
 }) => {
-  const highlightedText = useMemo(
-    () => highlighter.codeToHtml(code, { lang: language, theme }),
+  // Use direct token rendering instead of HTML generation for better performance
+  const tokens = useMemo(
+    () => highlighter.codeToThemedTokens(code, { lang: language, theme }),
     [code, highlighter, language, theme],
   )
+
   const lineCount = useMemo(() => code.split('\n').length, [code])
   // 20 for bottom padding
   const height = useMemo(() => lineCount * lineHeight + 20, [lineCount, lineHeight])
@@ -64,7 +66,25 @@ export const Editor: FC<{
           autoComplete="off"
           autoCapitalize="off"
         />
-        <div className="w-max" style={{ height }} dangerouslySetInnerHTML={{ __html: highlightedText }} />
+        <div className="w-max" style={{ height }}>
+          {tokens.map((line, lineIndex) => (
+            <div key={lineIndex}>
+              {line.map((token, tokenIndex) => (
+                <span
+                  key={tokenIndex}
+                  style={{
+                    color: token.color,
+                    fontWeight: token.fontStyle === 2 ? 'bold' : undefined,
+                    fontStyle: token.fontStyle === 1 ? 'italic' : undefined,
+                    textDecoration: token.fontStyle === 4 ? 'underline' : undefined,
+                  }}
+                >
+                  {token.content}
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   )
